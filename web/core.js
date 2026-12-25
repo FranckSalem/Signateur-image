@@ -1,15 +1,20 @@
 /* Calculs communs à l'aperçu et à l'export : où et comment dessiner la signature. */
 const Core = {
-  // Réglages : ax/ay = côté d'ancrage (0, .5, 1) ; dx/dy et size en fraction du petit côté de la photo.
-  // Ainsi, une même signature garde la même allure sur une photo verticale, horizontale, petite ou grande.
-  defaults: () => ({sig: null, ax: 1, ay: 1, dx: -0.04, dy: -0.04, margin: 0.04, size: 0.35, rot: 0, opacity: 1, tint: 'orig', shadow: false}),
+  // ax/ay = côté d'ancrage (0, .5, 1) ; dx/dy, margin et size en fraction du petit côté de la photo.
+  // Ainsi, un même habillage garde la même allure sur une photo verticale, horizontale, petite ou grande.
+  layer: (img, more) => ({id: 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), img, ax: .5, ay: 1, dx: 0, dy: -.04, margin: .04, size: .3, rot: 0, opacity: 1, tint: 'orig', shadow: false, ...more}),
 
+  /** cx, cy : centre ; w, h : élément droit ; x, y, bw, bh : cadre qui l'entoure une fois incliné. */
   box(p, W, H, aspect) {
-    const m = Math.min(W, H);
+    const m = Math.min(W, H), t = p.rot * Math.PI / 180, c = Math.abs(Math.cos(t)), s = Math.abs(Math.sin(t));
     let w, h;
     if (aspect >= 1) { w = p.size * m; h = w / aspect; } else { h = p.size * m; w = h * aspect; }
+    let bw = w * c + h * s, bh = w * s + h * c;
+    const k = Math.min(1, W / bw, H / bh);
+    w *= k; h *= k; bw *= k; bh *= k;
     const fit = (v, max) => Math.min(Math.max(0, v), Math.max(0, max));
-    return {x: fit(p.ax * (W - w) + p.dx * m, W - w), y: fit(p.ay * (H - h) + p.dy * m, H - h), w, h};
+    const x = fit(p.ax * (W - bw) + p.dx * m, W - bw), y = fit(p.ay * (H - bh) + p.dy * m, H - bh);
+    return {x, y, bw, bh, w, h, cx: x + bw / 2, cy: y + bh / 2};
   },
 
   snap(p, ax, ay) {
@@ -18,17 +23,17 @@ const Core = {
   },
 
   // Déplacement libre : on mémorise la distance au bord le plus proche.
-  moveTo(p, W, H, aspect, x, y) {
+  moveTo(p, W, H, aspect, cx, cy) {
     const b = Core.box(p, W, H, aspect), m = Math.min(W, H);
-    x = Math.min(Math.max(0, x), W - b.w); y = Math.min(Math.max(0, y), H - b.h);
+    const x = Math.min(Math.max(0, cx - b.bw / 2), W - b.bw), y = Math.min(Math.max(0, cy - b.bh / 2), H - b.bh);
     const near = c => c < 1 / 3 ? 0 : c > 2 / 3 ? 1 : .5;
-    p.ax = near((x + b.w / 2) / W); p.ay = near((y + b.h / 2) / H);
-    p.dx = (x - p.ax * (W - b.w)) / m; p.dy = (y - p.ay * (H - b.h)) / m;
+    p.ax = near((x + b.bw / 2) / W); p.ay = near((y + b.bh / 2) / H);
+    p.dx = (x - p.ax * (W - b.bw)) / m; p.dy = (y - p.ay * (H - b.bh)) / m;
   },
 
   luminance(ctx, b) {
     const x = Math.max(0, Math.floor(b.x)), y = Math.max(0, Math.floor(b.y));
-    const w = Math.max(1, Math.min(ctx.canvas.width - x, Math.ceil(b.w))), h = Math.max(1, Math.min(ctx.canvas.height - y, Math.ceil(b.h)));
+    const w = Math.max(1, Math.min(ctx.canvas.width - x, Math.ceil(b.bw))), h = Math.max(1, Math.min(ctx.canvas.height - y, Math.ceil(b.bh)));
     const d = ctx.getImageData(x, y, w, h).data, step = Math.max(1, Math.floor(w * h / 900)) * 4;
     let s = 0, n = 0;
     for (let i = 0; i < d.length; i += step, n++) s += .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2];
@@ -47,7 +52,7 @@ const Core = {
     return c;
   },
 
-  /** Dessine la signature sur ctx, qui contient déjà la photo en taille W x H. */
+  /** Dessine un élément sur ctx, qui contient déjà la photo en taille W x H. */
   draw(ctx, W, H, p, img) {
     const b = Core.box(p, W, H, img.width / img.height);
     let tint = p.tint;
@@ -63,13 +68,13 @@ const Core = {
       s = c;
     }
     ctx.save();
-    ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+    ctx.translate(b.cx, b.cy);
     ctx.rotate(p.rot * Math.PI / 180);
     ctx.globalAlpha = p.opacity;
     ctx.imageSmoothingQuality = 'high';
     if (p.shadow) {
       const r = Math.max(b.w, b.h) * .02;
-      ctx.shadowColor = tint === 'noir' || (tint === 'orig' && p.dark) ? 'rgba(255,255,255,.65)' : 'rgba(0,0,0,.65)';
+      ctx.shadowColor = tint === 'noir' ? 'rgba(255,255,255,.65)' : 'rgba(0,0,0,.65)';
       ctx.shadowBlur = r * 1.2; ctx.shadowOffsetY = r * .3;
     }
     ctx.drawImage(s, -b.w / 2, -b.h / 2, b.w, b.h);
@@ -93,65 +98,38 @@ const Core = {
     return o;
   },
 
-  /** Trait de stylo : plus on va vite, plus il s'affine. */
-  strokes(ctx, list, k, ox, oy) {
-    ctx.lineCap = ctx.lineJoin = 'round';
-    for (const s of list) {
-      ctx.strokeStyle = ctx.fillStyle = s.color;
-      const p = s.pts, X = q => (q.x - ox) * k, Y = q => (q.y - oy) * k;
-      if (p.length < 3) {
-        ctx.beginPath(); ctx.arc(X(p[0]), Y(p[0]), s.thick * k * .6, 0, 7); ctx.fill();
-        continue;
-      }
-      for (let i = 1; i < p.length - 1; i++) {
-        const a = p[i - 1], b = p[i], c = p[i + 1];
-        ctx.beginPath();
-        ctx.moveTo((X(a) + X(b)) / 2, (Y(a) + Y(b)) / 2);
-        ctx.quadraticCurveTo(X(b), Y(b), (X(b) + X(c)) / 2, (Y(b) + Y(c)) / 2);
-        ctx.lineWidth = b.w * k;
-        ctx.stroke();
-      }
-    }
-  },
-
-  /** Enlève le fond d'une image de signature. how : none | white | paper ; force : 0-1 ; ink : couleur ou null. */
-  cutout(img, how, force, ink) {
-    const c = document.createElement('canvas'), k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
-    const g = c.getContext('2d', {willReadFrequently: true}), W = c.width, H = c.height;
+  /** Enlève le fond uni d'un logo. how : none | out (fond extérieur) | all (aussi à l'intérieur des lettres). */
+  cutout(img, how, force) {
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    const W = c.width = Math.max(1, Math.round(img.width * k)), H = c.height = Math.max(1, Math.round(img.height * k));
+    const g = c.getContext('2d', {willReadFrequently: true});
+    g.imageSmoothingQuality = 'high';
     g.drawImage(img, 0, 0, W, H);
-    if (how !== 'none') {
-      const im = g.getImageData(0, 0, W, H), d = im.data, L = new Float32Array(W * H);
-      for (let i = 0, j = 0; j < L.length; i += 4, j++) {
-        const a = d[i + 3] / 255;
-        L[j] = (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) * a + 255 * (1 - a);
-      }
-      // Papier photographié : la lumière varie, on estime donc le blanc du papier zone par zone.
-      let bg = () => 255;
-      if (how === 'paper') {
-        const N = 10, M = Math.max(3, Math.round(N * H / W)), t = new Float32Array(N * M);
-        for (let q = 0; q < M; q++) for (let r = 0; r < N; r++) {
-          const v = [];
-          for (let y = Math.floor(q * H / M); y < (q + 1) * H / M; y += 3) for (let x = Math.floor(r * W / N); x < (r + 1) * W / N; x += 3) if (y < H && x < W) v.push(L[y * W + x]);
-          v.sort((a, b) => a - b);
-          t[q * N + r] = v[Math.floor(v.length * .8)] || 255;
-        }
-        bg = (x, y) => {
-          const fx = Math.min(Math.max(x / W * N - .5, 0), N - 1.001), fy = Math.min(Math.max(y / H * M - .5, 0), M - 1.001);
-          const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j;
-          return (t[j * N + i] * (1 - u) + t[j * N + i + 1] * u) * (1 - v) + (t[(j + 1) * N + i] * (1 - u) + t[(j + 1) * N + i + 1] * u) * v;
-        };
-      }
-      const hi = 1 - force * (how === 'paper' ? .4 : .3), lo = hi - .3;
-      for (let y = 0, j = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, j++, i += 4) {
-        const r = L[j] / Math.max(1, bg(x, y)), a = Math.min(1, Math.max(0, (hi - r) / (hi - lo)));
-        // Retire le blanc du papier mélangé aux bords du trait.
-        if (a > 0 && a < 1) for (let n = 0; n < 3; n++) d[i + n] = Math.max(0, (d[i + n] - 255 * (1 - a)) / a);
-        d[i + 3] = Math.round(d[i + 3] * a);
-      }
-      g.putImageData(im, 0, 0);
+    if (how === 'none') return c;
+    const im = g.getImageData(0, 0, W, H), d = im.data, edge = [[], [], []], ring = [];
+    for (let x = 0; x < W; x++) ring.push(x, (H - 1) * W + x);
+    for (let y = 0; y < H; y++) ring.push(y * W, y * W + W - 1);
+    for (const j of ring) if (d[j * 4 + 3] > 200) for (let n = 0; n < 3; n++) edge[n].push(d[j * 4 + n]);
+    if (!edge[0].length) return c; // déjà détouré
+    const bg = edge.map(a => a.sort((p, q) => p - q)[a.length >> 1]), lo = 6 + force * 110, hi = lo + 60;
+    const alpha = j => {
+      const i = j * 4, r = Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
+      return Math.min(1, Math.max(0, (r - lo) / (hi - lo)));
+    };
+    const put = (j, a) => {
+      const i = j * 4;
+      // Retire la couleur du fond mélangée aux bords.
+      if (a > 0) for (let n = 0; n < 3; n++) d[i + n] = Math.min(255, Math.max(0, (d[i + n] - bg[n] * (1 - a)) / a));
+      d[i + 3] = Math.round(d[i + 3] * a);
+    };
+    if (how === 'all') { for (let j = 0; j < W * H; j++) { const a = alpha(j); if (a < 1) put(j, a); } }
+    else {
+      const seen = new Uint8Array(W * H), stack = [];
+      const push = j => { if (!seen[j]) { seen[j] = 1; const a = alpha(j); if (a < 1) { put(j, a); if (a < .5) stack.push(j); } } };
+      ring.forEach(push);
+      while (stack.length) { const j = stack.pop(), x = j % W; if (x > 0) push(j - 1); if (x < W - 1) push(j + 1); if (j >= W) push(j - W); if (j < W * (H - 1)) push(j + W); }
     }
-    if (ink) { g.globalCompositeOperation = 'source-in'; g.fillStyle = ink; g.fillRect(0, 0, W, H); }
+    g.putImageData(im, 0, 0);
     return c;
   }
 };

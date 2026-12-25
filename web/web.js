@@ -44,15 +44,15 @@ if (!window.Droid) window.Droid = (() => {
   const load = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
   return {
     web: true,
-    ready() {}, load: () => { try { return localStorage.etat || ''; } catch { return ''; } },
-    save: t => { try { localStorage.etat = t; return true; } catch { return false; } },
+    ready() {}, load: k => { try { return localStorage[k] || ''; } catch { return ''; } },
+    save: (k, t) => { try { localStorage[k] = t; return true; } catch { return false; } },
     pickPhotos: () => ask(true, false, add), pickFolder: () => ask(true, true, add),
-    pickSignature: () => ask(false, false, f => f[0] && App.onSignatureImage(URL.createObjectURL(f[0]))),
+    pickLogos: many => ask(many, false, f => f.length && App.onLogos(f.map(x => URL.createObjectURL(x)))),
     cancel() { stop = true; },
     async sign(text) {
-      const job = JSON.parse(text), files = [], errors = [], used = {}, sig = {};
+      const job = JSON.parse(text), files = [], errors = [], used = {}, art = {};
       stop = false;
-      for (const k in job.signatures) sig[k] = await load('data:image/png;base64,' + job.signatures[k]);
+      for (const k in job.art) art[k] = await load('data:image/png;base64,' + job.art[k]);
       let i = 0;
       for (const it of job.items) {
         if (stop) break;
@@ -62,9 +62,9 @@ if (!window.Droid) window.Droid = (() => {
           c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
           const g = c.getContext('2d', {willReadFrequently: true}), png = /\.png$/i.test(it.name);
           g.drawImage(im, 0, 0, c.width, c.height);
-          Core.draw(g, c.width, c.height, it.p, sig[it.sig]);
+          for (const l of it.p) Core.draw(g, c.width, c.height, l, art[l.img]);
           const b = await new Promise(r => c.toBlob(r, png ? 'image/png' : 'image/jpeg', job.quality / 100));
-          const base = it.name.replace(/\.[^.]*$/, '') + '_signe', ext = png ? '.png' : '.jpg';
+          const base = it.name.replace(/\.[^.]*$/, '') + '_habille', ext = png ? '.png' : '.jpg';
           let name = base + ext;
           for (let q = 1; used[name]; q++) name = `${base} (${q})${ext}`;
           used[name] = 1;
@@ -72,7 +72,7 @@ if (!window.Droid) window.Droid = (() => {
         } catch { errors.push(it.name); }
         App.onProgress(++i);
       }
-      last = files.length === 1 ? {name: files[0].name, blob: new Blob([files[0].data])} : {name: 'photos-signees.zip', blob: zip(files)};
+      last = files.length === 1 ? {name: files[0].name, blob: new Blob([files[0].data])} : {name: 'photos-habillees.zip', blob: zip(files)};
       App.onDone({done: files.length, errors, reduced: 0, cancelled: stop, folder: 'Téléchargements', canShare: false});
       if (files.length) this.view();
     },

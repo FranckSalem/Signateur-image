@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -27,12 +28,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Map;
 
-/** Lecture, signature et enregistrement des photos en pleine résolution. L'original n'est jamais modifié. */
+/** Lecture, habillage et enregistrement des photos en pleine résolution. L'original n'est jamais modifié. */
 final class Engine {
     static final String FOLDER = "Pictures/Signateur Image";
 
-    /** Informations de prise de vue recopiées sur la photo signée (la position GPS ne l'est volontairement pas). */
+    /** Informations de prise de vue recopiées sur la copie (la position GPS ne l'est volontairement pas). */
     private static final String[] TAGS = {
         "DateTime", "DateTimeOriginal", "DateTimeDigitized", "OffsetTime", "OffsetTimeOriginal", "Make", "Model",
         "ExposureTime", "FNumber", "ISOSpeedRatings", "PhotographicSensitivity", "FocalLength",
@@ -115,13 +117,13 @@ final class Engine {
         return m;
     }
 
-    // ---------------------------------------------------------------- signature
+    // ---------------------------------------------------------------- habillage
 
     /**
-     * p : x, y, w, h (fractions de la photo vue droite), rot (degrés), opacity (0-1),
-     * tint ("orig" | "blanc" | "noir" | "auto"), shadow.
+     * layers : éléments à dessiner dans l'ordre. Chacun : img ; cx, cy, w, h (centre et taille, en fractions de la photo
+     * vue droite) ; rot (degrés) ; opacity (0-1) ; tint ("orig" | "blanc" | "noir" | "auto") ; shadow.
      */
-    Result sign(Uri src, String name, Bitmap sig, JSONObject p, int quality, int maxSide) throws Exception {
+    Result sign(Uri src, String name, Map<String, Bitmap> art, JSONArray layers, int quality, int maxSide) throws Exception {
         File in = File.createTempFile("src", null, ctx.getCacheDir());
         File out = File.createTempFile("out", null, ctx.getCacheDir());
         try {
@@ -146,7 +148,12 @@ final class Engine {
             // Un PNG ne garde pas l'orientation EXIF partout : on redresse alors les pixels.
             if (png && o != 1) { bm = mutable(upright(bm, o, 1f)); o = 1; }
 
-            draw(bm, o, sig, p);
+            for (int i = 0; i < layers.length(); i++) {
+                JSONObject p = layers.getJSONObject(i);
+                Bitmap img = art.get(p.getString("img"));
+                if (img == null) throw new IOException("Élément introuvable");
+                draw(bm, o, img, p);
+            }
             write(bm, out, png, quality);
 
             if (!png && !writeExif(ex, out, o) && o != 1) {
@@ -202,17 +209,18 @@ final class Engine {
     private static void draw(Bitmap bm, int o, Bitmap sig, JSONObject p) {
         int rw = bm.getWidth(), rh = bm.getHeight();
         float uw = Orient.swaps(o) ? rh : rw, uh = Orient.swaps(o) ? rw : rh;
-        float x = (float) p.optDouble("x") * uw, y = (float) p.optDouble("y") * uh;
         float w = (float) p.optDouble("w") * uw, h = (float) p.optDouble("h") * uh;
+        float x = (float) p.optDouble("cx") * uw - w / 2, y = (float) p.optDouble("cy") * uh - h / 2;
+        float rot = (float) p.optDouble("rot", 0);
         float[] toRaw = Orient.uprightToRaw(o, rw, rh);
 
         String tint = p.optString("tint", "orig");
-        if ("auto".equals(tint)) tint = luminance(bm, toRaw, x, y, w, h) > 140 ? "noir" : "blanc";
+        if ("auto".equals(tint)) tint = luminance(bm, toRaw, x, y, w, h, rot) > 140 ? "noir" : "blanc";
 
         Bitmap s = shrink(sig, Math.round(w), Math.round(h));
         Canvas c = new Canvas(bm);
         c.concat(matrix(toRaw));
-        c.rotate((float) p.optDouble("rot", 0), x + w / 2, y + h / 2);
+        c.rotate(rot, x + w / 2, y + h / 2);
         c.translate(x, y);
         c.scale(w / s.getWidth(), h / s.getHeight());
 
@@ -226,7 +234,7 @@ final class Engine {
             int[] off = new int[2];
             Bitmap mask = s.extractAlpha(blur, off);
             Paint sp = new Paint(paint);
-            sp.setColor("noir".equals(tint) || ("orig".equals(tint) && p.optBoolean("dark")) ? Color.WHITE : Color.BLACK);
+            sp.setColor("noir".equals(tint) ? Color.WHITE : Color.BLACK);
             sp.setAlpha(Math.round(alpha * 0.65f));
             c.drawBitmap(mask, off[0], off[1] + r * 0.3f, sp);
             mask.recycle();
@@ -252,11 +260,13 @@ final class Engine {
         return s;
     }
 
-    private static float luminance(Bitmap bm, float[] m, float x, float y, float w, float h) {
+    private static float luminance(Bitmap bm, float[] m, float x, float y, float w, float h, float rot) {
+        double t = Math.toRadians(rot), co = Math.cos(t), si = Math.sin(t);
         double sum = 0;
         int n = 0;
         for (int j = 0; j < 24; j++) for (int i = 0; i < 24; i++) {
-            float ux = x + w * (i + .5f) / 24, uy = y + h * (j + .5f) / 24;
+            double a = w * ((i + .5) / 24 - .5), b = h * ((j + .5) / 24 - .5);
+            float ux = (float) (x + w / 2 + a * co - b * si), uy = (float) (y + h / 2 + a * si + b * co);
             int px = (int) (m[0] * ux + m[1] * uy + m[2]), py = (int) (m[3] * ux + m[4] * uy + m[5]);
             if (px < 0 || py < 0 || px >= bm.getWidth() || py >= bm.getHeight()) continue;
             int c = bm.getPixel(px, py);
@@ -295,7 +305,7 @@ final class Engine {
         String n = name == null || name.trim().isEmpty() ? "photo" : name.trim();
         int dot = n.lastIndexOf('.');
         if (dot > 0) n = n.substring(0, dot);
-        return n.replaceAll("[\\\\/:*?\"<>|]", "_") + "_signe" + (png ? ".png" : ".jpg");
+        return n.replaceAll("[\\\\/:*?\"<>|]", "_") + "_habille" + (png ? ".png" : ".jpg");
     }
 
     private Uri publish(File f, String name, String mime) throws IOException {

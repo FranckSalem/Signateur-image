@@ -15,67 +15,91 @@
 
 <main id="stage">
   <div id="empty">
-    <div class="print" aria-hidden="true"><svg viewBox="0 0 120 60"><path d="M8 42c10-26 20-34 22-26 2 9-16 30-12 32 6 2 16-24 22-22 5 2-6 16 0 17 7 1 10-14 16-13 5 1-3 12 3 12 6 0 9-9 15-10 7-1 3 9 10 8 9-1 16-6 28-12"/></svg></div>
-    <h2>Quelles photos signer ?</h2>
-    <p>Prends-en une seule ou tout un lot. Tes originaux ne sont jamais modifiés.</p>
+    <div class="print" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div>
+    <h2>Quelles photos habiller ?</h2>
+    <p>Choisis un lot. Tes logos et tes textes seront posés sur toutes les photos d'un coup, sans toucher aux originaux.</p>
     <button id="pick" class="primary">Choisir des photos</button>
     <button id="pickDir" class="secondary">Prendre un dossier entier</button>
   </div>
-  <canvas id="view" hidden aria-label="Aperçu de la photo signée"></canvas>
+  <canvas id="view" hidden aria-label="Aperçu de la photo habillée"></canvas>
 </main>
 
 <nav id="strip" hidden aria-label="Photos du lot"></nav>
 
-<section id="panel">
-  <div class="seg" id="scope" role="radiogroup" aria-label="Portée des réglages" hidden>
+<section id="panel" hidden>
+  <div class="seg" id="scope" aria-label="Portée des réglages" hidden>
     <button data-v="all">Toutes les photos</button><button data-v="one">Cette photo seulement</button>
   </div>
-  <div id="sigs" aria-label="Mes signatures"></div>
+  <div id="layers" aria-label="Éléments posés sur la photo"></div>
   <div id="tools" hidden>
-    <div class="tabs" id="tabs"><button data-v="pos">Position</button><button data-v="size">Taille</button><button data-v="color">Couleur</button></div>
+    <div class="tabs" id="tabs"><button data-v="pos">Position</button><button data-v="size">Taille</button><button data-v="color">Aspect</button><button data-v="more">Actions</button></div>
     <div class="tab" id="tab-pos">
-      <div id="grid" role="radiogroup" aria-label="Emplacement"></div>
-      <div class="col"><label>Marge<output id="o-margin"></output><input type="range" id="margin" min="0" max="20" step="0.5"></label>
-      <p class="hint">Tu peux aussi glisser la signature avec le doigt.</p></div>
+      <div id="grid" aria-label="Emplacement"></div>
+      <div class="col"><label>Marge<output id="o-margin"></output><input type="range" id="margin" min="0" max="25" step="0.5"></label>
+      <p class="hint">Glisse l'élément du doigt pour le mettre où tu veux.</p></div>
     </div>
     <div class="tab col" id="tab-size">
-      <label>Taille<output id="o-size"></output><input type="range" id="size" min="5" max="100"></label>
+      <label>Taille<output id="o-size"></output><input type="range" id="size" min="3" max="150"></label>
       <label>Inclinaison<output id="o-rot"></output><input type="range" id="rot" min="-90" max="90"></label>
     </div>
     <div class="tab col" id="tab-color">
-      <div class="seg" id="tint" role="radiogroup" aria-label="Couleur de la signature"><button data-v="orig">D'origine</button><button data-v="auto">Auto</button><button data-v="blanc">Blanc</button><button data-v="noir">Noir</button></div>
+      <div class="seg" id="tint" aria-label="Couleur"><button data-v="orig">D'origine</button><button data-v="blanc">Blanc</button><button data-v="noir">Noir</button><button data-v="auto">Auto</button></div>
       <label>Opacité<output id="o-opacity"></output><input type="range" id="opacity" min="10" max="100"></label>
       <label class="check"><input type="checkbox" id="shadow">Ombre, pour rester lisible partout</label>
+    </div>
+    <div class="tab acts" id="tab-more">
+      <button class="secondary" id="a-edit">Modifier</button><button class="secondary" id="a-copy">Dupliquer</button>
+      <button class="secondary" id="a-front">Mettre devant</button><button class="secondary" id="a-del">Supprimer</button>
     </div>
   </div>
   <button id="go" class="seal" hidden></button>
 </section>
 
-<!-- Création d'une signature -->
-<div class="sheet full" id="maker" hidden role="dialog" aria-modal="true" aria-label="Nouvelle signature">
-  <div class="bar"><button class="link" data-close>Annuler</button><strong>Nouvelle signature</strong><button class="link strong" id="keep">Garder</button></div>
-  <div class="seg" id="mode"><button data-v="draw">Dessiner</button><button data-v="text">Écrire</button><button data-v="image">Image</button></div>
-  <div class="mode" id="m-draw">
-    <div class="paper"><canvas id="pad"></canvas><span id="padHint">Signe ici avec le doigt</span></div>
-    <div class="row"><button class="secondary" id="undo">Annuler le trait</button><button class="secondary" id="wipe">Effacer</button></div>
-    <label>Épaisseur du trait<input type="range" id="thick" min="1" max="14" step="0.5" value="5"></label>
+<!-- Ajouter un élément -->
+<div class="veil" id="addSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-label="Ajouter">
+  <h2>Ajouter sur la photo</h2>
+  <div class="kinds">
+    <button data-k="image"><b>Logo ou image</b><span>Un ou plusieurs fichiers, PNG transparent compris</span></button>
+    <button data-k="band"><b>Bandeau</b><span>Logo, trait et titre alignés, comme en bas des photos de culte</span></button>
+    <button data-k="text"><b>Texte</b><span>Nom, thème, date, adresse du site…</span></button>
+    <button data-k="qr"><b>Code QR</b><span>À partir d'un lien ou d'un numéro</span></button>
+    <button data-k="line"><b>Trait</b><span>Pour séparer ou souligner</span></button>
   </div>
-  <div class="mode" id="m-text">
-    <div class="paper"><canvas id="textView"></canvas></div>
-    <textarea id="text" rows="2" maxlength="120" placeholder="Ton nom, ton studio, ton numéro…" aria-label="Texte de la signature"></textarea>
-    <div class="row"><button class="secondary" id="addC">Ajouter ©</button><button class="secondary" id="addY">Ajouter l'année</button></div>
-    <div id="fonts"></div>
+  <button class="link wide" data-close>Annuler</button>
+</div></div>
+
+<!-- Modèles -->
+<div class="veil" id="modelSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-label="Modèles">
+  <h2>Mes modèles</h2>
+  <p>Garde un habillage complet pour le reposer en un geste, chaque dimanche par exemple.</p>
+  <div id="saveModel"><input id="modelName" maxlength="40" placeholder="Culte dominical" aria-label="Nom du modèle"><button class="primary" id="modelKeep">Garder</button></div>
+  <div id="models"></div>
+  <button class="link wide" data-close>Fermer</button>
+</div></div>
+
+<!-- Création et modification d'un élément -->
+<div class="sheet full" id="maker" hidden role="dialog" aria-modal="true" aria-label="Élément">
+  <div class="bar"><button class="link" data-close>Annuler</button><strong id="m-title"></strong><button class="link strong" id="keep">Poser</button></div>
+  <div class="paper" id="paper"><canvas id="shot"></canvas></div>
+  <div class="mode" data-for="image">
+    <div class="seg" id="cut"><button data-v="none">Telle quelle</button><button data-v="out">Enlever le fond</button><button data-v="all">Fond et intérieurs</button></div>
+    <p class="hint" id="cutHint"></p>
+    <label id="thrBox">Force<input type="range" id="thr" min="5" max="95" value="35"></label>
   </div>
-  <div class="mode" id="m-image">
-    <div class="paper checker"><canvas id="imgView" hidden></canvas><button class="primary" id="pickSig">Choisir une image</button></div>
-    <div id="imgTools" hidden>
-      <div class="seg" id="cut"><button data-v="none">Telle quelle</button><button data-v="white">Fond blanc</button><button data-v="paper">Photo de papier</button></div>
-      <p class="hint" id="cutHint"></p>
-      <label id="thrBox">Force du détourage<input type="range" id="thr" min="5" max="95" value="50"></label>
-      <button class="link" id="pickSig2">Changer d'image</button>
-    </div>
+  <div class="mode" data-for="band">
+    <div class="row"><button class="secondary" id="bandLogo">Choisir le logo</button><button class="secondary" id="bandNo">Sans logo</button></div>
+    <label class="check"><input type="checkbox" id="bandTint">Logo de la même couleur que le titre</label>
+    <label>Longueur du trait<input type="range" id="bandLen" min="0" max="12" step="0.25"></label>
   </div>
-  <div id="inks" role="radiogroup" aria-label="Couleur de l'encre"></div>
+  <textarea class="mode" data-for="text band" id="text" rows="2" maxlength="200"></textarea>
+  <div class="mode" data-for="qr">
+    <input id="qrText" inputmode="url" maxlength="600" placeholder="https://…" aria-label="Lien du code QR" autocapitalize="off" autocomplete="off">
+    <input id="qrLabel" maxlength="30" placeholder="Texte sous le code (facultatif)" aria-label="Texte sous le code">
+  </div>
+  <div class="mode" data-for="text band"><div id="fonts"></div></div>
+  <div class="mode" data-for="text"><div class="seg" id="fill"><button data-v="no">Sans fond</button><button data-v="yes">Étiquette pleine</button></div></div>
+  <div class="mode" data-for="line"><label>Épaisseur<input type="range" id="thick" min="1" max="20" step="0.5"></label><p class="hint">La longueur se règle avec « Taille », et un trait vertical avec « Inclinaison ».</p></div>
+  <div class="mode" data-for="text band line"><div id="inks" aria-label="Couleur"></div></div>
 </div>
 
 <!-- Enregistrement -->
@@ -87,11 +111,11 @@
     <div class="seg" id="quality"><button data-v="100">Maximale</button><button data-v="95">Haute</button><button data-v="85">Légère</button></div>
     <h3>Dimensions</h3>
     <div class="seg" id="maxSide"><button data-v="0">D'origine</button><button data-v="2048">2048 px</button><button data-v="1280">1280 px</button></div>
-    <button class="seal" id="run"></button>
+    <button class="seal" id="run">Lancer</button>
     <button class="link wide" data-close>Revenir aux réglages</button>
   </div>
   <div id="s-run" hidden>
-    <h2>Signature en cours</h2>
+    <h2>Habillage en cours</h2>
     <p id="s-num"></p>
     <progress id="s-bar" value="0" max="1"></progress>
     <p class="hint">Garde l'application ouverte jusqu'à la fin.</p>
@@ -103,7 +127,7 @@
     <div id="e-errors"></div>
     <button class="primary" id="share">Partager</button>
     <button class="secondary" id="see">Voir dans la galerie</button>
-    <button class="link wide" id="again">Signer d'autres photos</button>
+    <button class="link wide" id="again">Habiller d'autres photos</button>
   </div>
 </div></div>
 
@@ -112,7 +136,9 @@
   <button class="seal" id="ask-y"></button><button class="link wide" data-close>Annuler</button>
 </div></div>
 <div id="toast" role="status" hidden></div>
+<script src="qrcode.js"></script>
 <script src="core.js"></script>
+<script src="make.js"></script>
 <script src="web.js"></script>
 <script src="app.js"></script>
 </body>

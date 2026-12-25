@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends Activity {
     private static final String HOST = "signateur.app", ORIGIN = "https://" + HOST + "/";
-    private static final int PHOTOS = 1, FOLDER = 2, SIGNATURE = 3, WRITE = 4;
+    private static final int PHOTOS = 1, FOLDER = 2, LOGOS = 3, WRITE = 4;
 
     private WebView web;
     private Engine engine;
@@ -130,10 +130,15 @@ public class MainActivity extends Activity {
         if (c != null) for (int i = 0; i < c.getItemCount(); i++) { if (c.getItemAt(i).getUri() != null) l.add(c.getItemAt(i).getUri()); }
         else if (data.getData() != null) l.add(data.getData());
         if (l.isEmpty()) return;
-        if (code == SIGNATURE) {
-            String id = "s" + ids.incrementAndGet();
-            uris.put(id, l.get(0));
-            call("onSignatureImage", JSONObject.quote("img/" + id + "?w=1600&a=1"));
+        if (code == LOGOS) {
+            JSONArray a = new JSONArray();
+            for (Uri u : l) {
+                if (!"content".equals(u.getScheme())) continue;
+                String id = "s" + ids.incrementAndGet();
+                uris.put(id, u);
+                a.put("img/" + id + "?w=1600&a=1");
+            }
+            call("onLogos", a);
         } else if (code == PHOTOS) addPhotos(l);
     }
 
@@ -208,22 +213,20 @@ public class MainActivity extends Activity {
         final ArrayList<Uri> ok = new ArrayList<Uri>();
         int done = 0, reduced = 0, total = 0;
         try {
-            JSONObject job = new JSONObject(text), sigs = job.getJSONObject("signatures");
+            JSONObject job = new JSONObject(text), art = job.getJSONObject("art");
             JSONArray items = job.getJSONArray("items");
             total = items.length();
             Map<String, Bitmap> cache = new HashMap<String, Bitmap>();
+            for (java.util.Iterator<String> k = art.keys(); k.hasNext(); ) {
+                String id = k.next();
+                byte[] raw = Base64.decode(art.getString(id), Base64.DEFAULT);
+                cache.put(id, BitmapFactory.decodeByteArray(raw, 0, raw.length));
+            }
             for (int i = 0; i < total && !cancelled; i++) {
                 JSONObject it = items.getJSONObject(i);
                 String name = it.optString("name");
                 try {
-                    String sid = it.getString("sig");
-                    Bitmap sig = cache.get(sid);
-                    if (sig == null) {
-                        byte[] raw = Base64.decode(sigs.getString(sid), Base64.DEFAULT);
-                        sig = BitmapFactory.decodeByteArray(raw, 0, raw.length);
-                        cache.put(sid, sig);
-                    }
-                    Engine.Result r = engine.sign(uris.get(it.getString("id")), name, sig, it,
+                    Engine.Result r = engine.sign(uris.get(it.getString("id")), name, cache, it.getJSONArray("layers"),
                             job.optInt("quality", 95), job.optInt("maxSide", 0));
                     if (r.uri != null) ok.add(r.uri);
                     if (r.reduced) reduced++;
@@ -289,7 +292,7 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void pickPhotos() { pick(PHOTOS, true); }
-        @JavascriptInterface public void pickSignature() { pick(SIGNATURE, false); }
+        @JavascriptInterface public void pickLogos(boolean many) { pick(LOGOS, many); }
 
         @JavascriptInterface public void pickFolder() {
             runOnUiThread(new Runnable() {
@@ -326,14 +329,16 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*")
                             .putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<Uri>(results))
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    open(Intent.createChooser(i, "Partager les photos signées"), 0);
+                    open(Intent.createChooser(i, "Partager les photos"), 0);
                 }
             });
         }
 
-        @JavascriptInterface public String load() {
+        private String file(String key) { return key.replaceAll("[^a-z]", "") + ".json"; }
+
+        @JavascriptInterface public String load(String key) {
             try {
-                File f = new File(getFilesDir(), "etat.json");
+                File f = new File(getFilesDir(), file(key));
                 if (!f.exists()) return "";
                 ByteArrayOutputStream b = new ByteArrayOutputStream();
                 Engine.copy(new FileInputStream(f), b);
@@ -341,12 +346,12 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return ""; }
         }
 
-        @JavascriptInterface public boolean save(String text) {
+        @JavascriptInterface public boolean save(String key, String text) {
             try {
-                File tmp = new File(getFilesDir(), "etat.tmp");
+                File tmp = new File(getFilesDir(), file(key) + ".tmp");
                 FileOutputStream o = new FileOutputStream(tmp);
                 try { o.write(text.getBytes("UTF-8")); } finally { o.close(); }
-                return tmp.renameTo(new File(getFilesDir(), "etat.json"));
+                return tmp.renameTo(new File(getFilesDir(), file(key)));
             } catch (Exception e) { return false; }
         }
     }
